@@ -5,12 +5,31 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 
+/** Modo "aperte um botão": a tela do app liga e o serviço entrega a próxima tecla. */
+object Capture {
+    @Volatile var until = 0L
+    @Volatile var result: Pair<Int, Int>? = null // (scan, key)
+    @Volatile var consumingUpFor = -1
+
+    fun start() {
+        result = null
+        until = SystemClock.elapsedRealtime() + 30_000L
+    }
+
+    fun stop() {
+        until = 0L
+    }
+
+    val active get() = SystemClock.elapsedRealtime() < until
+}
+
 /**
- * Intercepta os botões do controle. Se o botão estiver no mapeamento, ele é consumido
- * e o app configurado é aberto. Os demais botões passam normalmente.
+ * Intercepta os botões do controle. Se o botão estiver mapeado, ele é consumido
+ * e a ação configurada é executada. Os demais botões passam normalmente.
  */
 class RemapService : AccessibilityService() {
 
@@ -31,17 +50,31 @@ class RemapService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        // Guarda a última tecla (menos setas, OK e voltar) para a tela de diagnóstico.
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode !in IGNORED_FOR_LEARNING) {
+        val learnable = event.keyCode !in NOT_LEARNABLE
+
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && learnable) {
             Prefs.setLast(this, "keyCode=${event.keyCode}  scanCode=${event.scanCode}")
         }
 
-        val map = Prefs.map(this)
-        val target = map["scan:${event.scanCode}"] ?: map["key:${event.keyCode}"] ?: return false
+        // Modo de captura: entrega a tecla para a tela do app e não deixa ela fazer mais nada.
+        if (learnable && Capture.active) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                Capture.result = event.scanCode to event.keyCode
+                Capture.consumingUpFor = event.keyCode
+                Capture.stop()
+            }
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == Capture.consumingUpFor) {
+            Capture.consumingUpFor = -1
+            return true
+        }
+
+        val m = Prefs.find(this, event.scanCode, event.keyCode) ?: return false
 
         // Consome os dois eventos (descer e subir) e age só quando o botão é solto.
         if (event.action == KeyEvent.ACTION_UP) {
-            Actions.run(this, target)
+            Actions.run(this, m.target)
         }
         return true
     }
@@ -63,7 +96,8 @@ class RemapService : AccessibilityService() {
     }
 
     companion object {
-        private val IGNORED_FOR_LEARNING = setOf(
+        /** Teclas de navegação: nunca são capturadas nem remapeadas pela tela de aprendizado. */
+        val NOT_LEARNABLE = setOf(
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT,
@@ -71,6 +105,10 @@ class RemapService : AccessibilityService() {
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_HOME,
+            KeyEvent.KEYCODE_POWER,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
         )
     }
 }
