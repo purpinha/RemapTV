@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RemapTV</string>
+    <string name="service_desc">Lê os botões do controle remoto para abrir o app que você escolheu e, opcionalmente, abrir a TV ao ligar. Não coleta nem envia dados.</string>
+</resources>
