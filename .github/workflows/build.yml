@@ -1,7 +1,6 @@
 name: Compilar APK
 
 on:
-  push:
   workflow_dispatch:
 
 jobs:
